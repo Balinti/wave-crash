@@ -1,0 +1,849 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Wave Crash - Free HTML5 Game</title>
+  <meta name="description" content="Play Wave Crash - Bounce a size-changing orb to crash through floating bricks amid stormy ocean waves.">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+  <meta name="theme-color" content="#0a1628">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Wave Crash - Free HTML5 Game">
+  <meta property="og:description" content="Play Wave Crash - Bounce a size-changing orb to crash through floating bricks amid stormy ocean waves.">
+  <meta property="og:url" content="https://balinti.github.io/wave-crash/">
+  <meta property="og:image" content="https://balinti.github.io/wave-crash/og.png">
+  <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-4099346100621490" crossorigin="anonymous"></script>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%; height: 100%;
+      background: #050e1f;
+      font-family: 'Segoe UI', system-ui, sans-serif;
+      color: #cce4ff;
+      overflow-x: hidden;
+    }
+    body {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      min-height: 100vh;
+    }
+    #game-wrapper {
+      position: relative;
+      width: 100%;
+      max-width: 420px;
+      flex-shrink: 0;
+    }
+    #game-canvas {
+      display: block;
+      width: 100%;
+      touch-action: none;
+      cursor: pointer;
+      border-radius: 0 0 12px 12px;
+    }
+    #seo-content {
+      width: 100%;
+      max-width: 420px;
+      padding: 24px 20px 40px;
+      font-size: 14px;
+      line-height: 1.7;
+      color: #7aa8cc;
+    }
+    #seo-content h2 { color: #a0d4ff; font-size: 16px; margin: 20px 0 8px; }
+    #seo-content h3 { color: #8bbde0; font-size: 14px; margin: 14px 0 6px; }
+    #seo-content ul { padding-left: 18px; }
+    #seo-content li { margin-bottom: 4px; }
+    #seo-content p { margin-bottom: 8px; }
+  </style>
+</head>
+<body>
+<div id="game-wrapper">
+  <canvas id="game-canvas"></canvas>
+</div>
+
+<section id="seo-content">
+  <h2>How to Play Wave Crash</h2>
+  <p>Control the Breaker Buoy at the bottom to deflect the orb and smash bricks before the rising tide swallows you.</p>
+  <ul>
+    <li><strong>Tap / Space / Enter</strong> — instantly flip the buoy from left dock to right dock (or vice versa).</li>
+    <li>The orb bounces off the buoy at an angle depending on which side it's on.</li>
+    <li>Break bricks to push the tide line back down.</li>
+    <li>A rising tide will end your run if it reaches the orb — keep breaking bricks!</li>
+  </ul>
+
+  <h2>Tips &amp; Tricks</h2>
+  <ul>
+    <li><strong>Perfect Flip</strong> — tap just before the orb hits the buoy to trigger a Surge: the orb pierces one brick and leaves a glowing trail.</li>
+    <li>Aim for <strong>consecutive hits</strong> to build your combo multiplier and rack up points fast.</li>
+    <li>Reinforced bricks (cracked appearance) need two hits — prioritize them when the tide is high.</li>
+    <li>Golden <em>Surge Bricks</em> drop the tide by a large chunk — target them when you see them.</li>
+    <li>The longer you survive, the faster the tide rises and the denser the brick piers become.</li>
+  </ul>
+
+  <h2>Frequently Asked Questions</h2>
+  <h3>Is Wave Crash free to play?</h3>
+  <p>Yes, Wave Crash is completely free — no download required. Play directly in your browser on mobile or desktop.</p>
+
+  <h3>How do I get a higher score?</h3>
+  <p>Maintain long combo streaks and trigger Perfect Flip Surges to pierce multiple bricks quickly. Keeping the tide low gives you more time to score.</p>
+
+  <h3>Does Wave Crash save my high score?</h3>
+  <p>Yes. Your personal best is saved automatically in your browser using localStorage, so it persists between sessions.</p>
+
+  <h3>Can I play on mobile?</h3>
+  <p>Absolutely. Wave Crash is built for touch screens — just tap anywhere on the game canvas to flip the buoy.</p>
+</section>
+
+<script>
+(function() {
+  'use strict';
+
+  // ── Canvas setup ──────────────────────────────────────────────────────────
+  const canvas = document.getElementById('game-canvas');
+  const ctx = canvas.getContext('2d');
+  const wrapper = document.getElementById('game-wrapper');
+
+  const W_CSS = 420;
+  const H_CSS = 700;
+  let dpr = window.devicePixelRatio || 1;
+
+  function resizeCanvas() {
+    dpr = window.devicePixelRatio || 1;
+    canvas.width  = W_CSS * dpr;
+    canvas.height = H_CSS * dpr;
+    canvas.style.width  = W_CSS + 'px';
+    canvas.style.height = H_CSS + 'px';
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+  resizeCanvas();
+  window.addEventListener('resize', resizeCanvas);
+
+  // ── Constants ─────────────────────────────────────────────────────────────
+  const W = W_CSS;
+  const H = H_CSS;
+  const BUOY_Y = H - 60;
+  const BUOY_W = 60, BUOY_H = 18;
+  const BUOY_LEFT_X  = W * 0.20;
+  const BUOY_RIGHT_X = W * 0.80;
+  const ORB_R = 11;
+  const BRICK_H = 20;
+  const BRICK_GAP = 4;
+  const LANE_COUNT = 4;
+  const PIER_COUNT = 3;
+  const PERFECT_WINDOW = 220; // ms
+  const SURGE_DURATION = 1800; // ms
+  const ORB_BASE_SPEED = 320;
+  const ORB_MAX_SPEED  = 520;
+  const TIDE_BASE_SPEED = 8; // px/s
+  const TIDE_MAX_SPEED  = 50;
+
+  // ── State ─────────────────────────────────────────────────────────────────
+  let state = 'start'; // 'start' | 'playing' | 'gameover'
+  let score = 0;
+  let hiScore = parseInt(localStorage.getItem('wc_hi') || '0', 10);
+  let combo = 0;
+  let multiplier = 1;
+  let hue = 180;
+  let elapsed = 0; // total playing time in seconds
+
+  // Buoy
+  let buoyLeft = true; // true = left dock
+  let lastFlipTime = -9999;
+
+  // Orb
+  let orb = { x: W/2, y: H/2, vx: 200, vy: 280 };
+
+  // Surge
+  let surging = false;
+  let surgeTimer = 0;
+  let surgeDir = { x: 0, y: 0 };
+
+  // Tide
+  let tideY = H + 60; // water surface y (decreasing = rising)
+
+  // Bricks — array of {x,y,w,h,hp,maxHp,type,alive}
+  let bricks = [];
+
+  // Particles
+  let particles = [];
+
+  // Trail
+  let trail = [];
+
+  // Screen shake
+  let shakeAmt = 0;
+  let shakeDecay = 0;
+
+  // Wave animation
+  let waveOffset = 0;
+
+  // ── Helpers ───────────────────────────────────────────────────────────────
+  function lerp(a, b, t) { return a + (b - a) * t; }
+  function clamp(v, lo, hi) { return v < lo ? lo : v > hi ? hi : v; }
+  function rnd(lo, hi) { return lo + Math.random() * (hi - lo); }
+  function rndInt(lo, hi) { return Math.floor(rnd(lo, hi + 1)); }
+
+  function buildBricks() {
+    bricks = [];
+    const speed01 = clamp(elapsed / 60, 0, 1);
+    const stackMin = 2 + Math.floor(speed01 * 4);
+    const stackMax = stackMin + 2;
+
+    // Lane layout: lanes between piers
+    const totalW = W - 40;
+    const pieceW = totalW / (PIER_COUNT + LANE_COUNT);
+    // positions: pier0, lane, pier1, lane, pier2, lane, pier3... actually 3 piers + 4 lanes
+    // Let's do: lane | pier | lane | pier | lane | pier | lane
+    const laneW = pieceW * 1.4;
+    const pierW = pieceW * 0.9;
+    // recalculate to fill width
+    const totalUnits = PIER_COUNT * 0.9 + LANE_COUNT * 1.4;
+    const unit = totalW / totalUnits;
+    const lW = unit * 1.4;
+    const pW = unit * 0.9;
+
+    let curX = 20;
+    for (let i = 0; i < LANE_COUNT + PIER_COUNT; i++) {
+      const isPier = (i % 2 === 1);
+      if (!isPier) {
+        curX += lW;
+        continue;
+      }
+      const stackH = rndInt(stackMin, stackMax);
+      const pierX = curX;
+      const brickW = pW - BRICK_GAP;
+      for (let j = 0; j < stackH; j++) {
+        const brickY = 60 + j * (BRICK_H + BRICK_GAP);
+        const isSurge = Math.random() < 0.08;
+        const isReinforced = !isSurge && Math.random() < 0.2 + speed01 * 0.2;
+        bricks.push({
+          x: pierX, y: brickY,
+          w: brickW, h: BRICK_H,
+          hp: isReinforced ? 2 : 1,
+          maxHp: isReinforced ? 2 : 1,
+          type: isSurge ? 'surge' : isReinforced ? 'reinforced' : 'normal',
+          alive: true
+        });
+      }
+      curX += pW;
+    }
+  }
+
+  function spawnParticles(x, y, count, col) {
+    for (let i = 0; i < count; i++) {
+      const angle = Math.random() * Math.PI * 2;
+      const speed = rnd(60, 220);
+      particles.push({
+        x, y,
+        vx: Math.cos(angle) * speed,
+        vy: Math.sin(angle) * speed,
+        life: 1,
+        decay: rnd(1.5, 3.5),
+        r: rnd(2, 6),
+        col
+      });
+    }
+  }
+
+  function addShake(amt) {
+    shakeAmt = Math.max(shakeAmt, amt);
+    shakeDecay = 8;
+  }
+
+  function startGame() {
+    state = 'playing';
+    score = 0;
+    combo = 0;
+    multiplier = 1;
+    elapsed = 0;
+    hue = 180;
+    buoyLeft = true;
+    lastFlipTime = -9999;
+    surging = false;
+    surgeTimer = 0;
+    tideY = H + 80;
+    particles = [];
+    trail = [];
+    shakeAmt = 0;
+    orb = { x: W/2, y: H/2 - 80, vx: rnd(-180, 180) || 150, vy: 260 };
+    normalizeOrbSpeed(ORB_BASE_SPEED);
+    buildBricks();
+    waveOffset = 0;
+  }
+
+  function normalizeOrbSpeed(targetSpd) {
+    const spd = Math.hypot(orb.vx, orb.vy);
+    if (spd === 0) { orb.vx = targetSpd; return; }
+    orb.vx = orb.vx / spd * targetSpd;
+    orb.vy = orb.vy / spd * targetSpd;
+  }
+
+  function gameOver() {
+    state = 'gameover';
+    if (score > hiScore) {
+      hiScore = score;
+      localStorage.setItem('wc_hi', hiScore);
+    }
+    addShake(16);
+    spawnParticles(orb.x, orb.y, 30, `hsl(${hue},90%,60%)`);
+  }
+
+  // ── Input ─────────────────────────────────────────────────────────────────
+  function handleInput() {
+    if (state === 'start') { startGame(); return; }
+    if (state === 'gameover') { startGame(); return; }
+    // flip buoy
+    buoyLeft = !buoyLeft;
+    lastFlipTime = performance.now();
+  }
+
+  canvas.addEventListener('pointerdown', e => { e.preventDefault(); handleInput(); });
+  window.addEventListener('keydown', e => {
+    if (e.code === 'Space' || e.code === 'Enter') { e.preventDefault(); handleInput(); }
+  });
+
+  // ── Physics helpers ───────────────────────────────────────────────────────
+  function buoyX() { return buoyLeft ? BUOY_LEFT_X : BUOY_RIGHT_X; }
+
+  function reflectBall(nx, ny) {
+    const dot = orb.vx * nx + orb.vy * ny;
+    orb.vx -= 2 * dot * nx;
+    orb.vy -= 2 * dot * ny;
+  }
+
+  function aabbOverlap(ax, ay, aw, ah, bx, by, bw, bh) {
+    return ax < bx + bw && ax + aw > bx && ay < by + bh && ay + ah > by;
+  }
+
+  function checkBrickCollisions() {
+    const R = ORB_R;
+    let hit = false;
+    for (let i = 0; i < bricks.length; i++) {
+      const b = bricks[i];
+      if (!b.alive) continue;
+      // AABB vs circle — simple expand
+      const nearX = clamp(orb.x, b.x, b.x + b.w);
+      const nearY = clamp(orb.y, b.y, b.y + b.h);
+      const dx = orb.x - nearX;
+      const dy = orb.y - nearY;
+      const distSq = dx * dx + dy * dy;
+      if (distSq >= R * R) continue;
+
+      hit = true;
+      const dist = Math.sqrt(distSq) || 0.001;
+      const nx = dx / dist, ny = dy / dist;
+
+      b.hp--;
+      if (b.hp <= 0) {
+        b.alive = false;
+        score += multiplier;
+        combo++;
+        multiplier = Math.min(8, 1 + Math.floor(combo / 3));
+        const col = b.type === 'surge' ? '#ffd700' : b.type === 'reinforced' ? '#ff7766' : `hsl(${hue},80%,65%)`;
+        spawnParticles(b.x + b.w/2, b.y + b.h/2, b.type === 'surge' ? 20 : 8, col);
+        addShake(b.type === 'surge' ? 6 : 3);
+        if (b.type === 'surge') tideY = Math.min(H + 80, tideY + 80);
+        else tideY = Math.min(H + 80, tideY + 18);
+      } else {
+        spawnParticles(b.x + b.w/2, b.y + b.h/2, 4, '#ff9988');
+      }
+
+      if (surging) {
+        // pierce: push orb out of brick without reflecting
+        orb.x += nx * (R - dist + 2);
+        orb.y += ny * (R - dist + 2);
+        surging = false;
+        surgeTimer = 0;
+      } else {
+        // normal reflect
+        reflectBall(nx, ny);
+        orb.x += nx * (R - dist + 2);
+        orb.y += ny * (R - dist + 2);
+        break; // one brick per frame for stability
+      }
+    }
+    // rebuild if all bricks gone
+    if (bricks.every(b => !b.alive)) buildBricks();
+    return hit;
+  }
+
+  function checkBuoyCollision() {
+    const bx = buoyX() - BUOY_W / 2;
+    const by = BUOY_Y - BUOY_H / 2;
+    const R = ORB_R;
+    const nearX = clamp(orb.x, bx, bx + BUOY_W);
+    const nearY = clamp(orb.y, by, by + BUOY_H);
+    const dx = orb.x - nearX, dy = orb.y - nearY;
+    const distSq = dx*dx + dy*dy;
+    if (distSq < R*R) {
+      const dist = Math.sqrt(distSq) || 0.001;
+      const nx = dx/dist, ny = dy/dist;
+
+      // Check perfect flip
+      const timeSinceFlip = performance.now() - lastFlipTime;
+      const isPerfect = timeSinceFlip < PERFECT_WINDOW;
+
+      reflectBall(nx, ny);
+      orb.x += nx * (R - dist + 2);
+      orb.y += ny * (R - dist + 2);
+
+      // Force upward direction based on buoy side
+      if (buoyLeft) {
+        orb.vx = Math.abs(orb.vx) * 0.9 + rnd(20, 60);
+      } else {
+        orb.vx = -Math.abs(orb.vx) * 0.9 - rnd(20, 60);
+      }
+      orb.vy = -Math.abs(orb.vy);
+
+      // Ramp speed
+      const speed01 = clamp(elapsed / 90, 0, 1);
+      const targetSpd = lerp(ORB_BASE_SPEED, ORB_MAX_SPEED, speed01);
+      normalizeOrbSpeed(targetSpd);
+
+      if (isPerfect) {
+        surging = true;
+        surgeTimer = SURGE_DURATION;
+        surgeDir = { x: orb.vx, y: orb.vy };
+        spawnParticles(orb.x, orb.y, 12, '#ffffaa');
+        score += multiplier; // bonus
+      }
+
+      addShake(2);
+      combo++;
+      multiplier = Math.min(8, 1 + Math.floor(combo / 3));
+      return true;
+    }
+    return false;
+  }
+
+  // ── Update ────────────────────────────────────────────────────────────────
+  let lastTime = 0;
+
+  function update(now) {
+    const rawDt = (now - lastTime) / 1000;
+    lastTime = now;
+    const dt = clamp(rawDt, 0, 0.05);
+
+    if (state !== 'playing') return;
+
+    elapsed += dt;
+    hue = (hue + dt * 15) % 360;
+    waveOffset += dt * 60;
+
+    // Shake
+    if (shakeAmt > 0) {
+      shakeAmt *= (1 - dt * shakeDecay);
+      if (shakeAmt < 0.3) shakeAmt = 0;
+    }
+
+    // Surge timer
+    if (surging) {
+      surgeTimer -= dt * 1000;
+      if (surgeTimer <= 0) surging = false;
+    }
+
+    // Tide rise
+    const speed01 = clamp(elapsed / 90, 0, 1);
+    const tideSpeed = lerp(TIDE_BASE_SPEED, TIDE_MAX_SPEED, speed01 * speed01);
+    tideY -= tideSpeed * dt;
+
+    // Orb move
+    orb.x += orb.vx * dt;
+    orb.y += orb.vy * dt;
+
+    // Trail
+    trail.push({ x: orb.x, y: orb.y, life: 1 });
+    const trailLen = surging ? 18 : 6;
+    if (trail.length > trailLen) trail.shift();
+    for (const t of trail) t.life -= dt * 4;
+
+    // Wall bounces
+    if (orb.x - ORB_R < 0) { orb.x = ORB_R; orb.vx = Math.abs(orb.vx); }
+    if (orb.x + ORB_R > W) { orb.x = W - ORB_R; orb.vx = -Math.abs(orb.vx); }
+    if (orb.y - ORB_R < 0) { orb.y = ORB_R; orb.vy = Math.abs(orb.vy); }
+    // Bottom wall (if orb goes past buoy zone without hitting buoy)
+    if (orb.y + ORB_R > H - 20) { orb.y = H - 20 - ORB_R; orb.vy = -Math.abs(orb.vy); }
+
+    checkBuoyCollision();
+    checkBrickCollisions();
+
+    // Particles
+    for (let i = particles.length - 1; i >= 0; i--) {
+      const p = particles[i];
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      p.vy += 200 * dt;
+      p.life -= p.decay * dt;
+      if (p.life <= 0) particles.splice(i, 1);
+    }
+
+    // Check lose: tide reaches orb
+    if (tideY <= orb.y + ORB_R + 4) {
+      gameOver();
+    }
+  }
+
+  // ── Draw ──────────────────────────────────────────────────────────────────
+  function drawWaveBackground() {
+    // Dark gradient sky
+    const grad = ctx.createLinearGradient(0, 0, 0, H);
+    grad.addColorStop(0, '#050e1f');
+    grad.addColorStop(0.6, '#0a1e35');
+    grad.addColorStop(1, '#081528');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, W, H);
+
+    // Subtle wave bands
+    ctx.save();
+    ctx.globalAlpha = 0.07;
+    for (let band = 0; band < 5; band++) {
+      const yBase = 120 + band * 110;
+      ctx.beginPath();
+      ctx.moveTo(0, yBase);
+      for (let x = 0; x <= W; x += 6) {
+        const y = yBase + Math.sin((x + waveOffset + band * 40) * 0.025) * 12;
+        ctx.lineTo(x, y);
+      }
+      ctx.lineTo(W, H);
+      ctx.lineTo(0, H);
+      ctx.closePath();
+      ctx.fillStyle = `hsl(${(hue + band*30)%360}, 60%, 40%)`;
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  function drawTide() {
+    const ty = tideY;
+    if (ty > H) return;
+
+    // Glow based on proximity to orb
+    const dist = orb.y - ty;
+    const danger = clamp(1 - dist / 200, 0, 1);
+
+    // Water fill
+    const waterGrad = ctx.createLinearGradient(0, ty, 0, H);
+    waterGrad.addColorStop(0, `hsla(${(hue+160)%360},70%,40%,0.85)`);
+    waterGrad.addColorStop(1, `hsla(${(hue+160)%360},80%,20%,0.95)`);
+    ctx.fillStyle = waterGrad;
+    ctx.fillRect(0, ty, W, H - ty);
+
+    // Animated wave surface
+    ctx.beginPath();
+    ctx.moveTo(0, ty);
+    for (let x = 0; x <= W; x += 4) {
+      const y = ty + Math.sin((x + waveOffset * 1.5) * 0.04) * 5 + Math.sin((x - waveOffset * 0.8) * 0.07) * 3;
+      ctx.lineTo(x, y);
+    }
+    ctx.lineTo(W, H);
+    ctx.lineTo(0, H);
+    ctx.closePath();
+    ctx.fillStyle = `hsla(${(hue+160)%360},80%,50%,0.6)`;
+    ctx.fill();
+
+    // Danger glow at tide surface
+    if (danger > 0.1) {
+      ctx.save();
+      ctx.globalAlpha = danger * 0.5;
+      const glowGrad = ctx.createLinearGradient(0, ty - 30, 0, ty + 10);
+      glowGrad.addColorStop(0, 'transparent');
+      glowGrad.addColorStop(1, `hsl(${(hue+160)%360},100%,60%)`);
+      ctx.fillStyle = glowGrad;
+      ctx.fillRect(0, ty - 30, W, 40);
+      ctx.restore();
+    }
+  }
+
+  function drawBricks() {
+    for (const b of bricks) {
+      if (!b.alive) continue;
+      const cracked = b.hp < b.maxHp;
+
+      let baseCol;
+      if (b.type === 'surge') baseCol = `hsl(45,100%,60%)`;
+      else if (b.type === 'reinforced') baseCol = cracked ? `hsl(10,80%,55%)` : `hsl(20,70%,50%)`;
+      else baseCol = `hsl(${(hue+30)%360},60%,50%)`;
+
+      // Brick body
+      ctx.fillStyle = baseCol;
+      ctx.beginPath();
+      ctx.roundRect(b.x, b.y, b.w, b.h, 3);
+      ctx.fill();
+
+      // Shine
+      ctx.fillStyle = 'rgba(255,255,255,0.15)';
+      ctx.fillRect(b.x + 2, b.y + 2, b.w - 4, 5);
+
+      // Crack lines on reinforced-hit bricks
+      if (cracked) {
+        ctx.save();
+        ctx.strokeStyle = 'rgba(0,0,0,0.6)';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.moveTo(b.x + b.w * 0.35, b.y);
+        ctx.lineTo(b.x + b.w * 0.5, b.y + b.h * 0.5);
+        ctx.lineTo(b.x + b.w * 0.65, b.y + b.h);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // Surge brick glow
+      if (b.type === 'surge') {
+        ctx.save();
+        ctx.shadowColor = '#ffd700';
+        ctx.shadowBlur = 10;
+        ctx.strokeStyle = '#ffe87a';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.roundRect(b.x, b.y, b.w, b.h, 3);
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
+  }
+
+  function drawBuoy() {
+    const bx = buoyX();
+    const by = BUOY_Y;
+
+    // Pole
+    ctx.save();
+    ctx.strokeStyle = `hsl(${hue},50%,50%)`;
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(bx, by + BUOY_H/2);
+    ctx.lineTo(bx, by + BUOY_H/2 + 25);
+    ctx.stroke();
+
+    // Platform
+    const grad = ctx.createLinearGradient(bx - BUOY_W/2, by - BUOY_H/2, bx - BUOY_W/2, by + BUOY_H/2);
+    grad.addColorStop(0, `hsl(${hue},80%,65%)`);
+    grad.addColorStop(1, `hsl(${hue},70%,40%)`);
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.roundRect(bx - BUOY_W/2, by - BUOY_H/2, BUOY_W, BUOY_H, 6);
+    ctx.fill();
+
+    ctx.shadowColor = `hsl(${hue},100%,70%)`;
+    ctx.shadowBlur = 12;
+    ctx.strokeStyle = `hsl(${hue},90%,80%)`;
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+    ctx.restore();
+
+    // Direction arrow
+    ctx.save();
+    ctx.fillStyle = 'rgba(255,255,255,0.6)';
+    ctx.font = '10px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(buoyLeft ? '▶' : '◀', bx, by + 4);
+    ctx.restore();
+  }
+
+  function drawOrb() {
+    // Trail
+    for (let i = 0; i < trail.length; i++) {
+      const t = trail[i];
+      const alpha = (i / trail.length) * t.life * (surging ? 0.7 : 0.35);
+      const r = ORB_R * (i / trail.length) * 0.8;
+      ctx.beginPath();
+      ctx.arc(t.x, t.y, r, 0, Math.PI * 2);
+      ctx.fillStyle = surging ? `hsla(60,100%,80%,${alpha})` : `hsla(${hue},80%,65%,${alpha})`;
+      ctx.fill();
+    }
+
+    // Orb
+    ctx.save();
+    if (surging) {
+      ctx.shadowColor = '#ffffaa';
+      ctx.shadowBlur = 20;
+    } else {
+      ctx.shadowColor = `hsl(${hue},90%,65%)`;
+      ctx.shadowBlur = 12;
+    }
+
+    const orbGrad = ctx.createRadialGradient(orb.x - 3, orb.y - 3, 1, orb.x, orb.y, ORB_R);
+    if (surging) {
+      orbGrad.addColorStop(0, '#ffffff');
+      orbGrad.addColorStop(0.5, '#ffffaa');
+      orbGrad.addColorStop(1, '#ffcc00');
+    } else {
+      orbGrad.addColorStop(0, `hsl(${hue},20%,95%)`);
+      orbGrad.addColorStop(0.4, `hsl(${hue},80%,70%)`);
+      orbGrad.addColorStop(1, `hsl(${hue},90%,40%)`);
+    }
+    ctx.beginPath();
+    ctx.arc(orb.x, orb.y, ORB_R, 0, Math.PI * 2);
+    ctx.fillStyle = orbGrad;
+    ctx.fill();
+    ctx.restore();
+  }
+
+  function drawParticles() {
+    for (const p of particles) {
+      ctx.save();
+      ctx.globalAlpha = clamp(p.life, 0, 1);
+      ctx.fillStyle = p.col;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, p.r * p.life, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+  }
+
+  function drawHUD() {
+    // Score
+    ctx.save();
+    ctx.textAlign = 'center';
+    ctx.fillStyle = `hsl(${hue},80%,80%)`;
+    ctx.font = 'bold 36px "Segoe UI", sans-serif';
+    ctx.fillText(score, W/2, 44);
+
+    // Hi score
+    ctx.fillStyle = 'rgba(150,200,255,0.6)';
+    ctx.font = '13px "Segoe UI", sans-serif';
+    ctx.fillText('BEST ' + hiScore, W/2, 62);
+
+    // Multiplier
+    if (multiplier > 1) {
+      ctx.fillStyle = `hsl(45,100%,65%)`;
+      ctx.font = 'bold 18px "Segoe UI", sans-serif';
+      ctx.fillText('×' + multiplier, W - 30, 44);
+    }
+
+    // Surge indicator
+    if (surging) {
+      ctx.fillStyle = '#ffffaa';
+      ctx.font = 'bold 14px "Segoe UI", sans-serif';
+      ctx.fillText('⚡ SURGE', W/2, H - 100);
+    }
+
+    // Tide level indicator (left side)
+    const tidePercent = clamp(1 - (tideY / H), 0, 1);
+    const barH = 120;
+    const barX = 10, barY = H/2 - barH/2;
+    ctx.fillStyle = 'rgba(255,255,255,0.1)';
+    ctx.fillRect(barX, barY, 6, barH);
+    const fill = barH * tidePercent;
+    const tideCol = tidePercent > 0.7 ? '#ff4444' : tidePercent > 0.4 ? '#ffaa44' : `hsl(${(hue+160)%360},70%,60%)`;
+    ctx.fillStyle = tideCol;
+    ctx.fillRect(barX, barY + barH - fill, 6, fill);
+
+    ctx.restore();
+  }
+
+  function drawStartScreen() {
+    ctx.save();
+    ctx.fillStyle = 'rgba(5,14,31,0.85)';
+    ctx.fillRect(0, 0, W, H);
+
+    ctx.textAlign = 'center';
+
+    // Title
+    ctx.shadowColor = `hsl(${hue},90%,60%)`;
+    ctx.shadowBlur = 30;
+    ctx.fillStyle = `hsl(${hue},80%,75%)`;
+    ctx.font = 'bold 52px "Segoe UI", sans-serif';
+    ctx.fillText('WAVE', W/2, H/2 - 60);
+    ctx.fillStyle = `hsl(${(hue+40)%360},90%,70%)`;
+    ctx.font = 'bold 40px "Segoe UI", sans-serif';
+    ctx.fillText('CRASH', W/2, H/2 - 15);
+
+    ctx.shadowBlur = 0;
+    ctx.fillStyle = 'rgba(160,210,255,0.8)';
+    ctx.font = '16px "Segoe UI", sans-serif';
+    ctx.fillText('Tap to flip the buoy.', W/2, H/2 + 30);
+    ctx.fillText('Break bricks. Beat the tide.', W/2, H/2 + 52);
+
+    // Tap to play
+    const pulse = 0.7 + 0.3 * Math.sin(performance.now() * 0.003);
+    ctx.globalAlpha = pulse;
+    ctx.fillStyle = `hsl(${hue},80%,75%)`;
+    ctx.font = 'bold 18px "Segoe UI", sans-serif';
+    ctx.fillText('TAP TO PLAY', W/2, H/2 + 105);
+    ctx.globalAlpha = 1;
+
+    // Hi score
+    if (hiScore > 0) {
+      ctx.fillStyle = 'rgba(150,200,255,0.5)';
+      ctx.font = '13px "Segoe UI", sans-serif';
+      ctx.fillText('BEST ' + hiScore, W/2, H/2 + 135);
+    }
+    ctx.restore();
+  }
+
+  function drawGameOver() {
+    ctx.save();
+    ctx.fillStyle = 'rgba(5,14,31,0.88)';
+    ctx.fillRect(0, 0, W, H);
+
+    ctx.textAlign = 'center';
+
+    ctx.fillStyle = '#ff5577';
+    ctx.font = 'bold 42px "Segoe UI", sans-serif';
+    ctx.shadowColor = '#ff2244';
+    ctx.shadowBlur = 20;
+    ctx.fillText('WRECKED', W/2, H/2 - 70);
+
+    ctx.shadowBlur = 0;
+    ctx.fillStyle = `hsl(${hue},70%,75%)`;
+    ctx.font = 'bold 28px "Segoe UI", sans-serif';
+    ctx.fillText('Score: ' + score, W/2, H/2 - 20);
+
+    if (score >= hiScore) {
+      ctx.fillStyle = '#ffd700';
+      ctx.font = 'bold 16px "Segoe UI", sans-serif';
+      ctx.fillText('★ NEW BEST ★', W/2, H/2 + 12);
+    } else {
+      ctx.fillStyle = 'rgba(150,200,255,0.6)';
+      ctx.font = '14px "Segoe UI", sans-serif';
+      ctx.fillText('Best: ' + hiScore, W/2, H/2 + 12);
+    }
+
+    const pulse = 0.7 + 0.3 * Math.sin(performance.now() * 0.003);
+    ctx.globalAlpha = pulse;
+    ctx.fillStyle = `hsl(${hue},80%,75%)`;
+    ctx.font = 'bold 18px "Segoe UI", sans-serif';
+    ctx.fillText('TAP TO RETRY', W/2, H/2 + 65);
+    ctx.restore();
+  }
+
+  function render(now) {
+    // Apply shake
+    ctx.save();
+    if (shakeAmt > 0.3) {
+      const sx = (Math.random() - 0.5) * shakeAmt * 2;
+      const sy = (Math.random() - 0.5) * shakeAmt * 2;
+      ctx.translate(sx, sy);
+    }
+
+    drawWaveBackground();
+    if (state === 'playing' || state === 'gameover') {
+      drawTide();
+      drawBricks();
+      drawBuoy();
+      drawParticles();
+      drawOrb();
+      drawHUD();
+    }
+
+    ctx.restore();
+
+    if (state === 'start') drawStartScreen();
+    if (state === 'gameover') drawGameOver();
+  }
+
+  // ── Loop ──────────────────────────────────────────────────────────────────
+  function loop(now) {
+    update(now);
+    render(now);
+    requestAnimationFrame(loop);
+  }
+
+  // Start animation on start screen (for wave animation)
+  lastTime = performance.now();
+  requestAnimationFrame(loop);
+
+})();
+</script>
+</body>
+</html>
